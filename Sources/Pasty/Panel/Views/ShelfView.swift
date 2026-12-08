@@ -33,6 +33,7 @@ struct ShelfView: View {
                 LazyHStack(spacing: 12) {
                     ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
                         CardView(item: item, index: index, isSelected: index == model.selectedIndex,
+                                 isRenaming: model.renaming == .item(item.id ?? -1),
                                  images: images, pinboards: model.pinboards, actions: actions)
                             .id(item.id)
                             .onAppear { model.loadMoreIfNeeded(visibleIndex: index) }

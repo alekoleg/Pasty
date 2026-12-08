@@ -25,9 +25,22 @@ final class KeyRouter {
 
     private static let digitKeys: [UInt16: Int] = [18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9]
 
-    private func handle(_ event: NSEvent) -> Bool {
-        guard let c = controller, c.isVisible, event.window is ShelfPanel || event.window == nil else { return false }
+    func handle(_ event: NSEvent) -> Bool {
+        guard let c = controller, c.isVisible else { return false }
         let m = c.model
+        if c.isPreviewWindow(event.window) {
+            // В окне предпросмотра работают выделение и ⌘C; пробел и Esc закрывают.
+            if event.keyCode == 53 || (event.keyCode == 49 && event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty) {
+                c.closePreview()
+                return true
+            }
+            return false
+        }
+        guard event.window is ShelfPanel || event.window == nil else { return false }
+        if m.renaming != nil {
+            if event.keyCode == 53 { m.renaming = nil; return true }
+            return false
+        }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let cmd = flags.contains(.command)
         let shift = flags.contains(.shift)
@@ -43,13 +56,13 @@ final class KeyRouter {
             return true
         case 123: // ←
             if cmd { m.previousTab(); return true }
-            if inSearch { return false }
             m.moveSelection(by: -1)
+            c.selectionDidChange()
             return true
         case 124: // →
             if cmd { m.nextTab(); return true }
-            if inSearch { return false }
             m.moveSelection(by: 1)
+            c.selectionDidChange()
             return true
         case 125: // ↓
             m.focus = .cards

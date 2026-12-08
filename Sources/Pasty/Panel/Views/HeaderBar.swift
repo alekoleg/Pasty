@@ -97,6 +97,19 @@ struct HeaderBar: View {
         HStack(spacing: 4) {
             TabLabel(title: "История", color: nil, isOn: model.tab == .history) { model.tab = .history }
             ForEach(model.pinboards) { board in
+                if let id = board.id, model.renaming == .pinboard(id) {
+                    HStack(spacing: 5) {
+                        Circle().fill(Color(hex: board.colorHex)).frame(width: 7, height: 7)
+                        InlineRenameField(initial: board.name, placeholder: "Название") {
+                            actions.commitRename(.pinboard(id), $0)
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 120)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                } else {
                 TabLabel(title: board.name, color: Color(hex: board.colorHex), isOn: model.tab == .pinboard(board.id ?? -1)) {
                     model.tab = .pinboard(board.id ?? -1)
                 }
@@ -117,6 +130,7 @@ struct HeaderBar: View {
                     }
                     Divider()
                     Button("Удалить подборку", role: .destructive) { actions.contextMenu.deletePinboard(board) }
+                }
                 }
             }
             Button {

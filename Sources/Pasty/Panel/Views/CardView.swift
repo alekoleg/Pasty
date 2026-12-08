@@ -8,6 +8,7 @@ struct CardView: View {
     let item: ClipItem
     let index: Int
     let isSelected: Bool
+    var isRenaming = false
     let images: ImageCache
     let pinboards: [Pinboard]
     let actions: ShelfActions
@@ -16,7 +17,14 @@ struct CardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if let title = item.title {
+            if isRenaming, let id = item.id {
+                InlineRenameField(initial: item.title ?? "", placeholder: "Название") {
+                    actions.commitRename(.item(id), $0)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 10)
+                .padding(.bottom, 2)
+            } else if let title = item.title {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
@@ -155,5 +163,27 @@ struct CardView: View {
         Button("Добавить в стопку") { actions.contextMenu.addToStack(item) }
         Divider()
         Button("Удалить", role: .destructive) { actions.contextMenu.delete(item) }
+    }
+}
+
+
+/// Поле переименования прямо на карточке или вкладке. Enter или потеря фокуса сохраняют.
+struct InlineRenameField: View {
+    let initial: String
+    let placeholder: String
+    let commit: (String) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .onSubmit { commit(text) }
+            .onChange(of: focused) { _, isFocused in if !isFocused { commit(text) } }
+            .onAppear {
+                text = initial
+                DispatchQueue.main.async { focused = true }
+            }
     }
 }

@@ -11,6 +11,12 @@ public enum ShelfFocus: Sendable {
     case cards, search
 }
 
+/// Что сейчас переименовывается прямо в панели.
+public enum RenameTarget: Equatable, Sendable {
+    case item(Int64)
+    case pinboard(Int64)
+}
+
 /// Состояние панели истории: записи, выделение, поиск, фильтры, вкладки, отмена удаления.
 @MainActor @Observable
 public final class ShelfModel {
@@ -24,6 +30,8 @@ public final class ShelfModel {
     public var selectedIndex = 0
     public private(set) var pinboards: [Pinboard] = []
     public var focus: ShelfFocus = .cards
+    /// Пока не nil, клавиши уходят в поле переименования.
+    public var renaming: RenameTarget?
 
     public var searchText = "" { didSet { if searchText != oldValue { reload() } } }
     public var kinds: Set<ItemKind> = [] { didSet { if kinds != oldValue { reload() } } }
@@ -155,6 +163,85 @@ public final class ShelfModel {
         reload()
         if let index = items.firstIndex(where: { $0.id == last.item.id }) { selectedIndex = index }
         return true
+    }
+
+    // MARK: Правка и подборки
+
+    /// Перечитать, сохранив выделение на той же записи.
+    public func reloadKeepingSelection() {
+        let id = selectedItem?.id
+        reload()
+        if let id, let index = items.firstIndex(where: { $0.id == id }) { selectedIndex = index }
+    }
+
+    public func renameItem(id: Int64, title: String?) {
+        renaming = nil
+        perform("переименовать запись") { try store.rename(id: id, title: title) }
+        reloadKeepingSelection()
+    }
+
+    public func updateText(id: Int64, text: String) {
+        perform("сохранить правку") { try store.updateText(id: id, text: text) }
+        reloadKeepingSelection()
+    }
+
+    @discardableResult
+    public func createPinboard(name: String = "Новая подборка") -> Pinboard? {
+        let color = Pinboard.palette[pinboards.count % Pinboard.palette.count]
+        guard let board = perform("создать подборку", { try store.createPinboard(name: name, colorHex: color) })
+        else { return nil }
+        reloadPinboards()
+        if let id = board.id { renaming = .pinboard(id) }
+        return board
+    }
+
+    public func renamePinboard(id: Int64, name: String) {
+        renaming = nil
+        let cleaned = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, var board = pinboards.first(where: { $0.id == id }) else { return }
+        board.name = cleaned
+        perform("переименовать подборку") { try store.updatePinboard(board) }
+        reloadPinboards()
+    }
+
+    public func recolorPinboard(id: Int64, colorHex: String) {
+        guard var board = pinboards.first(where: { $0.id == id }) else { return }
+        board.colorHex = colorHex
+        perform("перекрасить подборку") { try store.updatePinboard(board) }
+        reloadPinboards()
+    }
+
+    public func deletePinboard(id: Int64) {
+        perform("удалить подборку") { try store.deletePinboard(id: id) }
+        reloadPinboards()
+    }
+
+    public func pinboardIDs(for itemID: Int64) -> Set<Int64> {
+        perform("прочитать подборки записи") { try store.pinboardIDs(for: itemID) } ?? []
+    }
+
+    public func pin(itemID: Int64, pinboardID: Int64) {
+        perform("закрепить запись") { try store.pin(itemID: itemID, to: pinboardID) }
+        if case .pinboard(pinboardID) = tab { reloadKeepingSelection() }
+    }
+
+    public func togglePin(itemID: Int64, pinboardID: Int64) {
+        if pinboardIDs(for: itemID).contains(pinboardID) {
+            perform("открепить запись") { try store.unpin(itemID: itemID, from: pinboardID) }
+            if case .pinboard(pinboardID) = tab { reloadKeepingSelection() }
+        } else {
+            pin(itemID: itemID, pinboardID: pinboardID)
+        }
+    }
+
+    @discardableResult
+    private func perform<T>(_ what: String, _ body: () throws -> T) -> T? {
+        do {
+            return try body()
+        } catch {
+            log.error("Не удалось \(what, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     /// Esc: сначала очищает поиск. Возвращает false, если очищать было нечего.

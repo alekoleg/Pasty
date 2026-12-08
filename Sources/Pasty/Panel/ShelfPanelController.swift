@@ -7,6 +7,7 @@ struct ShelfActions {
     var paste: (ClipItem, Bool) -> Void = { _, _ in }
     var select: (Int) -> Void = { _ in }
     var newPinboard: () -> Void = {}
+    var commitRename: (RenameTarget, String) -> Void = { _, _ in }
     var contextMenu: ContextMenuActions = ContextMenuActions()
 }
 
@@ -40,9 +41,11 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
     var onAddToStack: (ClipItem) -> Void = { _ in }
 
     private let panel = ShelfPanel()
+    private let preview: PreviewController
+    private let editor = EditController()
     private var keyRouter: KeyRouter?
     private(set) var isVisible = false
-    /// Пока открыт предпросмотр или правка, потеря фокуса не прячет панель.
+    /// Пока true, потеря фокуса не прячет панель.
     var suppressAutoHide = false
 
     init(model: ShelfModel, pasteService: PasteService, settings: AppSettings, images: ImageCache) {
@@ -50,8 +53,11 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
         self.pasteService = pasteService
         self.settings = settings
         self.images = images
+        self.preview = PreviewController(store: model.store)
         super.init()
         panel.delegate = self
+        preview.window.delegate = self
+        editor.window.delegate = self
         panel.setGlassContent(ShelfView(model: model, images: images, actions: makeActions()), cornerRadius: 26)
     }
 
@@ -59,15 +65,26 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
         isVisible ? hide() : show()
     }
 
-    /// Отладка: сохранить окно панели в PNG. Своё окно приложение снимает без разрешения на запись экрана.
-    func snapshot(to url: URL) {
-        typealias CreateImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
-        let create = unsafeBitCast(sym, to: CreateImage.self)
-        // .optionIncludingWindow = 8, .boundsIgnoreFraming = 1
-        guard let image = create(.null, 8, UInt32(panel.windowNumber), 1)?.takeRetainedValue() else { return }
-        let rep = NSBitmapImageRep(cgImage: image)
-        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    // MARK: Отладка (DevScript)
+
+    func debugWindow(_ name: String) -> NSWindow? {
+        switch name {
+        case "shelf": panel
+        case "preview": preview.window
+        case "editor": editor.window
+        default: nil
+        }
+    }
+
+    /// Пропускает событие через KeyRouter так же, как локальный монитор.
+    func debugRoute(_ event: NSEvent) -> Bool {
+        keyRouter?.handle(event) ?? false
+    }
+
+    func debugDrop(itemIndex: Int, pinboardIndex: Int) {
+        guard model.items.indices.contains(itemIndex), model.pinboards.indices.contains(pinboardIndex),
+              let id = model.items[itemIndex].id else { return }
+        makeActions().contextMenu.dropOnPinboard(id, model.pinboards[pinboardIndex])
     }
 
     func show() {
@@ -85,6 +102,13 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
         panel.setFrame(frame.offsetBy(dx: 0, dy: -28), display: false)
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
+        // Поле поиска не должно забирать фокус при открытии: стрелки листают карточки.
+        panel.makeFirstResponder(nil)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, model.focus != .search || model.searchText.isEmpty else { return }
+            panel.makeFirstResponder(nil)
+            model.focus = .cards
+        }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.2
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -100,6 +124,9 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
     func hide(animated: Bool = true) {
         guard isVisible else { return }
         isVisible = false
+        model.renaming = nil
+        preview.close()
+        editor.close()
         keyRouter?.stop()
         keyRouter = nil
         guard animated else {
@@ -125,9 +152,17 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Панель прячется, когда фокус уходит из всех окон Pasty.
     func windowDidResignKey(_ notification: Notification) {
-        if !suppressAutoHide { hide() }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, isVisible, !suppressAutoHide else { return }
+            if let key = NSApp.keyWindow, key === panel || key === preview.window || key === editor.window { return }
+            hide()
+        }
     }
+
+    /// Окно, которому принадлежит событие клавиатуры.
+    func isPreviewWindow(_ window: NSWindow?) -> Bool { window != nil && window === preview.window }
 
     func applyTheme() {
         switch settings.theme {
@@ -206,10 +241,78 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    func togglePreview() { NSSound.beep() }
-    func editSelected() { NSSound.beep() }
-    func renameSelected() { NSSound.beep() }
-    func isPreviewOpen() -> Bool { false }
+    // MARK: Предпросмотр, правка, переименование
+
+    func isPreviewOpen() -> Bool { preview.isOpen }
+
+    func togglePreview() {
+        if preview.isOpen {
+            closePreview()
+        } else if let item = model.selectedItem {
+            showPreview(item)
+        } else {
+            NSSound.beep()
+        }
+    }
+
+    private func showPreview(_ item: ClipItem) {
+        preview.show(item, above: panel.frame, on: panel.screen ?? screenWithMouse()) { [weak self] in
+            self?.closePreview()
+        }
+    }
+
+    func closePreview() {
+        preview.close()
+        if isVisible { panel.makeKey() }
+    }
+
+    /// Выделение сменилось: предпросмотр следует за ним.
+    func selectionDidChange() {
+        guard preview.isOpen, let item = model.selectedItem, item.id != preview.itemID else { return }
+        showPreview(item)
+    }
+
+    static let editableKinds: Set<ItemKind> = [.text, .richText, .link, .color]
+
+    func editSelected() {
+        guard let item = model.selectedItem else { return }
+        edit(item)
+    }
+
+    func edit(_ item: ClipItem) {
+        guard Self.editableKinds.contains(item.kind), let id = item.id else { NSSound.beep(); return }
+        preview.close()
+        let reps = (try? model.store.representations(for: id)) ?? []
+        let text = PasteboardWriter.plainText(from: reps)
+        editor.show(text: text.isEmpty ? item.searchText : text, above: panel.frame,
+                    on: panel.screen ?? screenWithMouse(),
+                    save: { [weak self] newText in
+                        self?.model.updateText(id: id, text: newText)
+                        self?.closeEditor()
+                    },
+                    cancel: { [weak self] in self?.closeEditor() })
+    }
+
+    private func closeEditor() {
+        editor.close()
+        if isVisible { panel.makeKey() }
+    }
+
+    func renameSelected() {
+        guard let item = model.selectedItem else { return }
+        rename(item)
+    }
+
+    func rename(_ item: ClipItem) {
+        guard let id = item.id else { return }
+        if let index = model.items.firstIndex(where: { $0.id == id }) { model.selectedIndex = index }
+        model.focus = .cards
+        model.renaming = .item(id)
+    }
+
+    func newPinboard() {
+        model.createPinboard()
+    }
 
     func openSettings() {
         hide()
@@ -222,9 +325,47 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
         actions.select = { [weak self] index in
             self?.model.selectedIndex = index
             self?.model.focus = .cards
+            self?.selectionDidChange()
+        }
+        actions.newPinboard = { [weak self] in self?.newPinboard() }
+        actions.commitRename = { [weak self] target, text in
+            guard let self, model.renaming == target else { return }
+            switch target {
+            case .item(let id): model.renameItem(id: id, title: text)
+            case .pinboard(let id): model.renamePinboard(id: id, name: text)
+            }
+            panel.makeKey()
         }
         actions.contextMenu.copy = { [weak self] in self?.copy($0) }
         actions.contextMenu.open = { [weak self] in self?.open($0) }
+        actions.contextMenu.edit = { [weak self] in self?.edit($0) }
+        actions.contextMenu.rename = { [weak self] in self?.rename($0) }
+        actions.contextMenu.pinboardIDs = { [weak self] item in
+            guard let self, let id = item.id else { return [] }
+            return model.pinboardIDs(for: id)
+        }
+        actions.contextMenu.togglePin = { [weak self] item, board in
+            guard let itemID = item.id, let boardID = board.id else { return }
+            self?.model.togglePin(itemID: itemID, pinboardID: boardID)
+        }
+        actions.contextMenu.dropOnPinboard = { [weak self] itemID, board in
+            guard let boardID = board.id else { return }
+            self?.model.pin(itemID: itemID, pinboardID: boardID)
+            self?.toast.show("Закреплено в «\(board.name)»", symbol: "pin.fill")
+        }
+        actions.contextMenu.addToStack = { [weak self] in self?.onAddToStack($0) }
+        actions.contextMenu.renamePinboard = { [weak self] board in
+            guard let id = board.id else { return }
+            self?.model.renaming = .pinboard(id)
+        }
+        actions.contextMenu.recolorPinboard = { [weak self] board, hex in
+            guard let id = board.id else { return }
+            self?.model.recolorPinboard(id: id, colorHex: hex)
+        }
+        actions.contextMenu.deletePinboard = { [weak self] board in
+            guard let id = board.id else { return }
+            self?.model.deletePinboard(id: id)
+        }
         actions.contextMenu.delete = { [weak self] item in
             guard let self, let index = model.items.firstIndex(where: { $0.id == item.id }) else { return }
             model.selectedIndex = index

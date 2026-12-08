@@ -42,14 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HotKeyCenter.shared.register(settings.panelHotKey, id: .panel) { [weak self] in self?.shelf.toggle() }
         statusItem = StatusItemController(menu: makeMenu())
 
-        let env = ProcessInfo.processInfo.environment
-        if env["PASTY_SHOW_ON_LAUNCH"] == "1" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.shelf.show() }
-            if let path = env["PASTY_SNAPSHOT"] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                    self?.shelf.snapshot(to: URL(fileURLWithPath: path))
-                }
-            }
+        if let steps = ProcessInfo.processInfo.environment["PASTY_DEBUG_STEPS"] {
+            DevScript.run(steps, shelf: shelf)
         }
     }
 
