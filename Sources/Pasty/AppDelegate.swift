@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pasteService: PasteService!
     private var shelf: ShelfPanelController!
     private var stack: PasteStackController!
+    private var enricher: Enricher!
+    private let linkMetadata = LinkMetadataService()
     private var statusItem: StatusItemController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -34,6 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.stack.add(id)
         }
 
+        enricher = Enricher(
+            store: store,
+            fetchLinkMetadata: { [unowned self] in settings.fetchLinkMetadata },
+            fetchLink: { [linkMetadata] url in await linkMetadata.fetch(url) },
+            onUpdate: { [weak self] id in
+                self?.shelf.refreshIfVisible()
+            })
+
         monitor = PasteboardMonitor(
             pasteboard: SystemPasteboard(),
             store: store,
@@ -56,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handle(_ event: MonitorEvent) {
         stack.handle(event)
+        enricher.handle(event)
         switch event {
         case .saved, .placeholder:
             shelf.refreshIfVisible()
