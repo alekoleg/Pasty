@@ -69,7 +69,7 @@ import Testing
         #expect(item.imageWidth == 800)
         #expect(item.imageHeight == 600)
         #expect(dir.fileCount(in: "thumbs") == 1)
-        #expect(try s.thumbnail(for: item) != nil)
+        #expect(s.thumbnail(for: item) != nil)
     }
 
     @Test func fileItemCountsFiles() throws {
