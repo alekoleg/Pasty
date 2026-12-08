@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var images: ImageCache!
     private var pasteService: PasteService!
     private var shelf: ShelfPanelController!
+    private var stack: PasteStackController!
     private var statusItem: StatusItemController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -27,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pasteService = PasteService(store: store)
         model = ShelfModel(store: store)
         shelf = ShelfPanelController(model: model, pasteService: pasteService, settings: settings, images: images)
+        stack = PasteStackController(store: store, pasteService: pasteService, toast: shelf.toast)
+        shelf.onAddToStack = { [weak self] item in
+            guard let id = item.id else { return }
+            self?.stack.add(id)
+        }
 
         monitor = PasteboardMonitor(
             pasteboard: SystemPasteboard(),
@@ -40,14 +46,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
 
         HotKeyCenter.shared.register(settings.panelHotKey, id: .panel) { [weak self] in self?.shelf.toggle() }
+        HotKeyCenter.shared.register(settings.stackHotKey, id: .stack) { [weak self] in self?.stack.toggle() }
         statusItem = StatusItemController(menu: makeMenu())
 
         if let steps = ProcessInfo.processInfo.environment["PASTY_DEBUG_STEPS"] {
-            DevScript.run(steps, shelf: shelf)
+            DevScript.run(steps, shelf: shelf, stack: stack)
         }
     }
 
     private func handle(_ event: MonitorEvent) {
+        stack.handle(event)
         switch event {
         case .saved, .placeholder:
             shelf.refreshIfVisible()
@@ -62,9 +70,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         open.keyEquivalentModifierMask = [.command, .shift]
         open.target = self
         menu.addItem(open)
+        let stackItem = NSMenuItem(title: "Стопка вставки", action: #selector(toggleStack), keyEquivalent: "c")
+        stackItem.keyEquivalentModifierMask = [.command, .shift]
+        stackItem.target = self
+        menu.addItem(stackItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Выход", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return menu
+    }
+
+    @objc private func toggleStack() {
+        stack.toggle()
     }
 
     @objc private func openHistory() {

@@ -2,10 +2,11 @@ import AppKit
 import PastyCore
 
 /// Отладочный сценарий из PASTY_DEBUG_STEPS для ручных проверок без клавиатуры.
-/// Команды через «;»: show, key:<код>[:cmd|shift|cmdshift], type:<текст>, wait:<сек>,
-/// snap:<shelf|preview|editor>:<путь>, drop:<номер карточки>:<номер подборки>.
+/// Команды через «;»: show, key:<код>[:cmd|shift|cmdshift], type:<текст>, wait:<сек>, newboard,
+/// snap:<shelf|preview|editor|stack>:<путь>, drop:<номер карточки>:<номер подборки>,
+/// stack (режим стопки без перехвата), stackadd:<id>, stackpaste.
 enum DevScript {
-    static func run(_ script: String, shelf: ShelfPanelController) {
+    static func run(_ script: String, shelf: ShelfPanelController, stack: PasteStackController) {
         var delay = 0.6
         for raw in script.split(separator: ";") {
             let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
@@ -16,13 +17,14 @@ enum DevScript {
                 continue
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                perform(command, argument, shelf: shelf)
+                perform(command, argument, shelf: shelf, stack: stack)
             }
             delay += 0.4
         }
     }
 
-    private static func perform(_ command: String, _ argument: String, shelf: ShelfPanelController) {
+    private static func perform(_ command: String, _ argument: String, shelf: ShelfPanelController,
+                                stack: PasteStackController) {
         NSLog("DevScript: %@ %@ (key window: %@, selected: %d, preview: %d)", command, argument,
               String(describing: NSApp.keyWindow.map { type(of: $0) }), shelf.model.selectedIndex,
               shelf.isPreviewOpen() ? 1 : 0)
@@ -31,6 +33,12 @@ enum DevScript {
             shelf.show()
         case "newboard":
             shelf.newPinboard()
+        case "stack":
+            stack.debugStartWithoutTap()
+        case "stackadd":
+            if let id = Int64(argument) { stack.add(id) }
+        case "stackpaste":
+            stack.session.didPaste()
         case "key":
             let parts = argument.split(separator: ":").map(String.init)
             guard let code = UInt16(parts[0]) else { return }
@@ -44,7 +52,8 @@ enum DevScript {
             NSApp.keyWindow?.firstResponder?.insertText(argument)
         case "snap":
             let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
-            guard parts.count == 2, let window = shelf.debugWindow(parts[0]) else { return }
+            guard parts.count == 2, let window = parts[0] == "stack" ? stack.debugWindow : shelf.debugWindow(parts[0])
+            else { return }
             snapshot(window, to: URL(fileURLWithPath: parts[1]))
         case "drop":
             let parts = argument.split(separator: ":").compactMap { Int($0) }
