@@ -6,6 +6,9 @@ import PastyCore
 /// snap:<shelf|preview|editor|stack>:<путь>, drop:<номер карточки>:<номер подборки>,
 /// stack (режим стопки без перехвата), stackadd:<id>, stackpaste.
 enum DevScript {
+    /// Дополнительные команды от AppDelegate: settings, onboarding, pause, resume.
+    static var extraCommands: [String: () -> Void] = [:]
+
     static func run(_ script: String, shelf: ShelfPanelController, stack: PasteStackController) {
         var delay = 0.6
         for raw in script.split(separator: ";") {
@@ -59,9 +62,33 @@ enum DevScript {
             let parts = argument.split(separator: ":").compactMap { Int($0) }
             guard parts.count == 2 else { return }
             shelf.debugDrop(itemIndex: parts[0], pinboardIndex: parts[1])
+        case "snapwin":
+            let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2,
+                  let window = NSApp.windows.first(where: { $0.isVisible && $0.title.contains(parts[0]) }) else {
+                NSLog("DevScript: окна %@", NSApp.windows.map { "\($0.title)|\($0.isVisible)" }.joined(separator: ", "))
+                return
+            }
+            snapshot(window, to: URL(fileURLWithPath: parts[1]))
+        case "tab":
+            // Переключить вкладку TabView в ключевом окне: щелчок по сегменту недоступен, поэтому ищем NSTabView.
+            if let index = Int(argument), let tabView = findTabView(in: NSApp.keyWindow?.contentView) {
+                tabView.selectTabViewItem(at: index)
+            }
         default:
-            NSLog("DevScript: неизвестная команда %@", command)
+            if let extra = extraCommands[command] {
+                extra()
+            } else {
+                NSLog("DevScript: неизвестная команда %@", command)
+            }
         }
+    }
+
+    private static func findTabView(in view: NSView?) -> NSTabView? {
+        guard let view else { return nil }
+        if let tab = view as? NSTabView { return tab }
+        for sub in view.subviews { if let found = findTabView(in: sub) { return found } }
+        return nil
     }
 
     private static let characters: [UInt16: String] = [49: " ", 36: "\r", 53: "\u{1b}", 14: "e", 15: "r", 8: "c", 6: "z", 31: "o"]

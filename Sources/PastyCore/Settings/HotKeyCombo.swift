@@ -62,3 +62,30 @@ public struct HotKeyCombo: Codable, Equatable, Sendable {
         109: "F10", 111: "F12", 118: "F4", 120: "F2", 122: "F1", 123: "←", 124: "→", 125: "↓", 126: "↑",
     ]
 }
+
+extension HotKeyCombo {
+    /// Почему сочетание нельзя назначить. nil — можно.
+    public func validationError(other: HotKeyCombo) -> String? {
+        guard !modifiers.intersection([.command, .option, .control]).isEmpty else { return "Добавьте ⌘, ⌥ или ⌃" }
+        guard self != other else { return "Это сочетание уже занято" }
+        return nil
+    }
+}
+
+extension HotKeyCombo {
+    /// Символ для keyEquivalent пункта меню. Пустая строка — клавиши нет в таблице.
+    public var keyEquivalent: String {
+        if keyCode == 49 { return " " }
+        guard let name = Self.keyNames[keyCode], name.count == 1 else { return "" }
+        return name.lowercased()
+    }
+
+    public var eventFlags: NSEvent.ModifierFlags {
+        var flags: NSEvent.ModifierFlags = []
+        if modifiers.contains(.command) { flags.insert(.command) }
+        if modifiers.contains(.shift) { flags.insert(.shift) }
+        if modifiers.contains(.option) { flags.insert(.option) }
+        if modifiers.contains(.control) { flags.insert(.control) }
+        return flags
+    }
+}
