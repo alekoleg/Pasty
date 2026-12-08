@@ -6,11 +6,10 @@ struct ShelfView: View {
     @Bindable var model: ShelfModel
     let images: ImageCache
     let actions: ShelfActions
-    @FocusState private var searchFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HeaderBar(model: model, actions: actions, searchFocused: $searchFocused)
+            HeaderBar(model: model, actions: actions)
             if model.items.isEmpty {
                 emptyState
             } else {
@@ -21,10 +20,6 @@ struct ShelfView: View {
         .padding(.top, 14)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onChange(of: model.focus) { _, focus in searchFocused = focus == .search }
-        .onChange(of: searchFocused) { _, focused in
-            if focused { model.focus = .search } else if model.focus == .search { model.focus = .cards }
-        }
     }
 
     private var cards: some View {

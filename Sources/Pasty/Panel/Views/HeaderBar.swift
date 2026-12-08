@@ -5,7 +5,6 @@ import SwiftUI
 struct HeaderBar: View {
     @Bindable var model: ShelfModel
     let actions: ShelfActions
-    var searchFocused: FocusState<Bool>.Binding
 
     var body: some View {
         HStack(spacing: 10) {
@@ -22,9 +21,13 @@ struct HeaderBar: View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            TextField("Поиск", text: $model.searchText)
-                .textFieldStyle(.plain)
-                .focused(searchFocused)
+            SearchField(text: $model.searchText, isFocused: model.focus == .search) { focused in
+                if focused {
+                    model.focus = .search
+                } else if model.focus == .search {
+                    model.focus = .cards
+                }
+            }
             if !model.searchText.isEmpty {
                 Button {
                     model.searchText = ""

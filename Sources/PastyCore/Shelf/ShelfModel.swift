@@ -23,7 +23,19 @@ public final class ShelfModel {
     @ObservationIgnored public let store: HistoryStore
     @ObservationIgnored private let pageSize: Int
     @ObservationIgnored private var hasMore = false
-    @ObservationIgnored private var undoStack: [DeletedItem] = []
+    @ObservationIgnored private var undoStack: [UndoAction] = []
+
+    /// Что можно отменить по ⌘Z.
+    private enum UndoAction {
+        case delete(DeletedItem)
+        case edit(DeletedItem)
+
+        var itemID: Int64? {
+            switch self {
+            case .delete(let d), .edit(let d): d.item.id
+            }
+        }
+    }
     @ObservationIgnored private let log = Logger(subsystem: "dev.local.pasty", category: "shelf")
 
     public private(set) var items: [ClipItem] = []
@@ -142,8 +154,7 @@ public final class ShelfModel {
         guard let id = selectedItem?.id else { return }
         do {
             let deleted = try store.delete(id: id)
-            undoStack.append(deleted)
-            if undoStack.count > 20 { undoStack.removeFirst() }
+            pushUndo(.delete(deleted))
             items.remove(at: selectedIndex)
             selectedIndex = min(selectedIndex, max(items.count - 1, 0))
         } catch {
@@ -151,18 +162,31 @@ public final class ShelfModel {
         }
     }
 
-    /// Возвращает последнюю удалённую запись. false, если отменять нечего.
+    /// Отменяет последнее удаление или правку. false, если отменять нечего.
     public func undo() -> Bool {
         guard let last = undoStack.popLast() else { return false }
         do {
-            try store.restore(last)
+            switch last {
+            case .delete(let d): try store.restore(d)
+            case .edit(let d): try store.revert(to: d)
+            }
         } catch {
-            log.error("Не удалось вернуть запись: \(error.localizedDescription, privacy: .public)")
+            log.error("Не удалось отменить: \(error.localizedDescription, privacy: .public)")
             return false
         }
         reload()
-        if let index = items.firstIndex(where: { $0.id == last.item.id }) { selectedIndex = index }
+        if let index = items.firstIndex(where: { $0.id == last.itemID }) { selectedIndex = index }
         return true
+    }
+
+    /// Панель закрылась: отменять больше нечего, удалённые данные не держим в памяти.
+    public func clearUndo() {
+        undoStack.removeAll()
+    }
+
+    private func pushUndo(_ action: UndoAction) {
+        undoStack.append(action)
+        if undoStack.count > 20 { undoStack.removeFirst() }
     }
 
     // MARK: Правка и подборки
@@ -181,7 +205,10 @@ public final class ShelfModel {
     }
 
     public func updateText(id: Int64, text: String) {
-        perform("сохранить правку") { try store.updateText(id: id, text: text) }
+        guard let before = perform("запомнить запись до правки", { try store.snapshot(id: id) }) else { return }
+        if perform("сохранить правку", { try store.updateText(id: id, text: text) }) != nil {
+            pushUndo(.edit(before))
+        }
         reloadKeepingSelection()
     }
 

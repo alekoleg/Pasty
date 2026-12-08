@@ -4,7 +4,7 @@ import PastyCore
 /// Отладочный сценарий из PASTY_DEBUG_STEPS для ручных проверок без клавиатуры.
 /// Команды через «;»: show, key:<код>[:cmd|shift|cmdshift], type:<текст>, wait:<сек>, newboard,
 /// snap:<shelf|preview|editor|stack>:<путь>, drop:<номер карточки>:<номер подборки>,
-/// stack (режим стопки без перехвата), stackadd:<id>, stackpaste.
+/// stack (режим стопки без перехвата), stackadd:<id>, stackpaste, state (строка поиска и фокус в лог).
 enum DevScript {
     /// Дополнительные команды от AppDelegate: settings, onboarding, pause, resume.
     static var extraCommands: [String: () -> Void] = [:]
@@ -53,6 +53,10 @@ enum DevScript {
             postKey(code, flags: flags, shelf: shelf)
         case "type":
             NSApp.keyWindow?.firstResponder?.insertText(argument)
+        case "state":
+            NSLog("DevScript state: search=«%@» focus=%@ responder=%@", shelf.model.searchText,
+                  String(describing: shelf.model.focus),
+                  String(describing: shelf.debugWindow("shelf").map { $0.firstResponder.map { type(of: $0) } }))
         case "snap":
             let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
             guard parts.count == 2, let window = parts[0] == "stack" ? stack.debugWindow : shelf.debugWindow(parts[0])
@@ -91,7 +95,8 @@ enum DevScript {
         return nil
     }
 
-    private static let characters: [UInt16: String] = [49: " ", 36: "\r", 53: "\u{1b}", 14: "e", 15: "r", 8: "c", 6: "z", 31: "o"]
+    private static let characters: [UInt16: String] = [49: " ", 36: "\r", 53: "\u{1b}", 14: "e", 15: "r", 8: "c", 6: "z", 31: "o",
+                                                                5: "g", 34: "i", 17: "t", 51: "\u{7f}"]
 
     private static func postKey(_ code: UInt16, flags: NSEvent.ModifierFlags, shelf: ShelfPanelController) {
         let chars = characters[code] ?? ""

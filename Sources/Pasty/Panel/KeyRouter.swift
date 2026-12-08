@@ -109,7 +109,8 @@ final class KeyRouter {
             }
         }
 
-        if !inSearch, !cmd, !ctrl, let chars = event.characters, !chars.isEmpty,
+        // Пока поле поиска не стало first responder, буквы дописывает сам роутер, иначе их получает поле.
+        if !c.isEditingSearch, !cmd, !ctrl, let chars = event.characters, !chars.isEmpty,
            chars.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && $0.value < 0xF700 }) {
             m.focus = .search
             m.searchText += chars

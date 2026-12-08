@@ -23,7 +23,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PastyCoreTests",
-            dependencies: ["PastyCore"]
+            dependencies: ["PastyCore", .product(name: "GRDB", package: "GRDB.swift")]
         ),
     ]
 )

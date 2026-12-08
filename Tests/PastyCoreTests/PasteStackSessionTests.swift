@@ -76,4 +76,80 @@ import Testing
         s.didPaste()
         #expect(s.stack.isEmpty)
     }
+
+    /// Буфер с подменённым счётчиком изменений: writeHead сдвигает счётчик, как настоящая запись.
+    func sessionWithCounter() -> (PasteStackSession, Counter) {
+        let s = PasteStackSession()
+        let c = Counter()
+        s.changeCount = { c.count }
+        s.isOwnContent = { c.own }
+        s.writeHead = { c.writes.append($0); c.count += 1; c.own = true }
+        return (s, c)
+    }
+
+    final class Counter {
+        var count = 10
+        var own = true
+        var writes: [Int64] = []
+    }
+
+    @Test func foreignCopyBeforePasteKeepsHeadInQueue() {
+        let (s, c) = sessionWithCounter()
+        s.start()
+        s.add(1)
+        s.add(2)
+        c.writes.removeAll()
+        // Пользователь скопировал новое, монитор ещё не успел это заметить.
+        c.count += 1
+        c.own = false
+        s.didPaste()
+        #expect(s.stack.ids == [1, 2])
+        #expect(c.writes.isEmpty)
+    }
+
+    @Test func pasteFromHistoryRestoresHeadWithoutPopping() {
+        let (s, c) = sessionWithCounter()
+        s.start()
+        s.add(1)
+        s.add(2)
+        c.writes.removeAll()
+        // Pasty положил в буфер запись из истории и нажал ⌘V за пользователя.
+        c.count += 1
+        c.own = true
+        s.didPaste()
+        #expect(s.stack.ids == [1, 2])
+        #expect(c.writes == [1])
+        // Следующая ⌘V уже вставила первую запись стопки.
+        s.didPaste()
+        #expect(s.stack.ids == [2])
+        #expect(c.writes == [1, 2])
+    }
+}
+
+@Suite struct PasteKeystrokeTests {
+    let hotKeys = [HotKeyCombo.defaultPanel, HotKeyCombo.defaultStack]
+
+    @Test func commandVCounts() {
+        #expect(PasteKeystroke.counts(keyCode: 9, modifiers: [.command], hotKeys: hotKeys, pastyWindowIsKey: false))
+    }
+
+    @Test func panelHotKeyIsNotAPaste() {
+        #expect(!PasteKeystroke.counts(keyCode: 9, modifiers: [.command, .shift], hotKeys: hotKeys, pastyWindowIsKey: false))
+    }
+
+    @Test func optionCommandVCountsUnlessItIsAHotKey() {
+        #expect(PasteKeystroke.counts(keyCode: 9, modifiers: [.command, .option], hotKeys: hotKeys, pastyWindowIsKey: false))
+        let custom = [HotKeyCombo(keyCode: 9, modifiers: [.command, .option])]
+        #expect(!PasteKeystroke.counts(keyCode: 9, modifiers: [.command, .option], hotKeys: custom, pastyWindowIsKey: false))
+    }
+
+    @Test func controlAndOtherKeysAreNotPastes() {
+        #expect(!PasteKeystroke.counts(keyCode: 9, modifiers: [.command, .control], hotKeys: hotKeys, pastyWindowIsKey: false))
+        #expect(!PasteKeystroke.counts(keyCode: 9, modifiers: [], hotKeys: hotKeys, pastyWindowIsKey: false))
+        #expect(!PasteKeystroke.counts(keyCode: 8, modifiers: [.command], hotKeys: hotKeys, pastyWindowIsKey: false))
+    }
+
+    @Test func pasteIntoPastyWindowIsNotCounted() {
+        #expect(!PasteKeystroke.counts(keyCode: 9, modifiers: [.command], hotKeys: hotKeys, pastyWindowIsKey: true))
+    }
 }

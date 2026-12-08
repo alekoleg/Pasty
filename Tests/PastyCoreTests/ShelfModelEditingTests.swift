@@ -29,6 +29,35 @@ import Testing
         #expect(m.items.map(\.id) == [id])
     }
 
+    @Test func undoRevertsEditWithKindRepresentationsAndSearch() throws {
+        let id = try store.insertedID(classify(string: "https://example.com/page")!, at: t0 + 10)
+        m.reload()
+        let before = try #require(try store.item(id: id))
+        let beforeUTIs = try store.representations(for: id).map(\.uti)
+        m.updateText(id: id, text: "совершенно новый текст")
+        #expect(try store.item(id: id)?.kind == .text)
+        #expect(m.undo())
+        let after = try #require(try store.item(id: id))
+        #expect(after.kind == before.kind)
+        #expect(after.previewText == before.previewText)
+        #expect(after.linkURL == before.linkURL)
+        #expect(!after.isEdited)
+        #expect(try store.representations(for: id).map(\.uti) == beforeUTIs)
+        #expect(m.selectedItem?.id == id)
+        m.searchText = "совершенно"
+        #expect(m.items.isEmpty)
+        m.searchText = "example"
+        #expect(m.items.map(\.id) == [id])
+    }
+
+    @Test func clearUndoForgetsDeletesAndEdits() throws {
+        let id = try #require(m.items[0].id)
+        m.updateText(id: id, text: "правка")
+        m.deleteSelected()
+        m.clearUndo()
+        #expect(!m.undo())
+    }
+
     @Test func createPinboardUsesNextPaletteColorAndStartsRenaming() throws {
         let first = try #require(m.createPinboard())
         let second = try #require(m.createPinboard())

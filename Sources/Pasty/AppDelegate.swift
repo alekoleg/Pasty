@@ -64,11 +64,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onboarding = OnboardingWindowController(settings: settings, store: store, pasteService: pasteService)
         statusItem = StatusItemController(settings: settings, actions: makeMenuActions())
         stack.onChange = { [weak self] in self?.statusItem.refreshAppearance() }
+        stack.hotKeys = { [weak self] in
+            guard let settings = self?.settings else { return [] }
+            return [settings.panelHotKey, settings.stackHotKey]
+        }
 
         applyHotKeys()
         prune()
         startTimers()
-        if settings.launchAtLogin && !isDevRun { try? LaunchAtLogin.set(true) }
+        if settings.shouldRegisterLaunchAtLogin && !isDevRun && LaunchAtLogin.isAvailable {
+            do {
+                try LaunchAtLogin.set(true)
+                settings.didApplyLaunchAtLogin = true
+            } catch {
+                NSLog("Pasty: не удалось включить автозапуск: \(error.localizedDescription)")
+            }
+        }
         if !settings.didOnboard && !isDevRun { onboarding.show() }
 
         if let steps = ProcessInfo.processInfo.environment["PASTY_DEBUG_STEPS"] {

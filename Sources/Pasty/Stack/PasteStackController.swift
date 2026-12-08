@@ -13,12 +13,18 @@ final class PasteStackController {
 
     var isActive: Bool { session.isActive }
     var onChange: () -> Void = {}
+    /// Сочетания Pasty: их ⌘V не считается вставкой.
+    var hotKeys: () -> [HotKeyCombo] = { [] }
 
     init(store: HistoryStore, pasteService: PasteService, toast: ToastPresenter) {
         self.store = store
         self.pasteService = pasteService
         self.toast = toast
         session.writeHead = { [weak self] id in self?.write(id) }
+        session.changeCount = { NSPasteboard.general.changeCount }
+        session.isOwnContent = {
+            NSPasteboard.general.types?.contains(NSPasteboard.PasteboardType(PasteboardTypes.pastyMarker)) ?? false
+        }
         session.onFinish = { [weak self] in
             self?.tearDown()
             self?.toast.show("Стопка вставлена", symbol: "checkmark.circle.fill")
@@ -91,7 +97,9 @@ final class PasteStackController {
 
     // MARK: Перехват ⌘V
 
-    fileprivate func commandVPressed() {
+    fileprivate func commandVPressed(modifiers: HotKeyCombo.Modifiers) {
+        guard PasteKeystroke.counts(keyCode: 9, modifiers: modifiers, hotKeys: hotKeys(),
+                                    pastyWindowIsKey: NSApp.keyWindow != nil) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             self?.session.didPaste()
         }
@@ -131,15 +139,18 @@ private nonisolated func stackTapCallback(proxy: CGEventTapProxy, type: CGEventT
                                           refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
     guard let refcon else { return Unmanaged.passUnretained(event) }
     let isTimeout = type == .tapDisabledByTimeout || type == .tapDisabledByUserInput
-    let isPaste = type == .keyDown
+    let isCommandV = type == .keyDown
         && event.getIntegerValueField(.keyboardEventKeycode) == 9
         && event.flags.contains(.maskCommand)
-        && !event.flags.contains(.maskControl)
-    if isTimeout || isPaste {
+    if isTimeout || isCommandV {
+        var modifiers: HotKeyCombo.Modifiers = [.command]
+        if event.flags.contains(.maskShift) { modifiers.insert(.shift) }
+        if event.flags.contains(.maskAlternate) { modifiers.insert(.option) }
+        if event.flags.contains(.maskControl) { modifiers.insert(.control) }
         nonisolated(unsafe) let pointer = refcon
         MainActor.assumeIsolated {
             let controller = Unmanaged<PasteStackController>.fromOpaque(pointer).takeUnretainedValue()
-            if isTimeout { controller.reenableTap() } else { controller.commandVPressed() }
+            if isTimeout { controller.reenableTap() } else { controller.commandVPressed(modifiers: modifiers) }
         }
     }
     return Unmanaged.passUnretained(event)

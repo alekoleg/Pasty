@@ -27,9 +27,9 @@ public final class HistoryStore: Sendable {
         if let databaseURL {
             try FileManager.default.createDirectory(at: databaseURL.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
-            dbQueue = try DatabaseQueue(path: databaseURL.path)
+            dbQueue = try DatabaseQueue(path: databaseURL.path, configuration: AppDatabase.configuration)
         } else {
-            dbQueue = try DatabaseQueue()
+            dbQueue = try DatabaseQueue(configuration: AppDatabase.configuration)
         }
         try AppDatabase.migrator.migrate(dbQueue)
     }

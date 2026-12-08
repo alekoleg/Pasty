@@ -56,13 +56,28 @@ enum AppDatabase {
             try db.create(virtualTable: "item_ft", using: FTS5()) { t in
                 t.synchronize(withTable: "item")
                 t.tokenizer = .unicode61()
-                t.column("searchText")
-                t.column("title")
-                t.column("ocrText")
-                t.column("linkTitle")
-                t.column("appName")
+                searchColumns.forEach { t.column($0) }
+            }
+        }
+        // Поиск без различия «е» и «ё»: индекс пересобирается с токенизатором PastyTokenizer.
+        migrator.registerMigration("v2-yo") { db in
+            try db.dropFTS5SynchronizationTriggers(forTable: "item_ft")
+            try db.drop(table: "item_ft")
+            try db.create(virtualTable: "item_ft", using: FTS5()) { t in
+                t.synchronize(withTable: "item")
+                t.tokenizer = PastyTokenizer.tokenizerDescriptor()
+                searchColumns.forEach { t.column($0) }
             }
         }
         return migrator
+    }
+
+    static let searchColumns = ["searchText", "title", "ocrText", "linkTitle", "appName"]
+
+    /// Настройки подключения: свой токенизатор нужен до первого запроса к item_ft.
+    static var configuration: Configuration {
+        var config = Configuration()
+        config.prepareDatabase { db in db.add(tokenizer: PastyTokenizer.self) }
+        return config
     }
 }

@@ -43,6 +43,22 @@ private func freshDefaults() -> UserDefaults {
         #expect(s.panelHotKey == .defaultPanel)
     }
 
+    @Test func launchAtLoginRegistersOnlyOnce() {
+        let d = freshDefaults()
+        let s = AppSettings(defaults: d)
+        #expect(s.shouldRegisterLaunchAtLogin)
+        s.didApplyLaunchAtLogin = true
+        #expect(!s.shouldRegisterLaunchAtLogin)
+        // После перезапуска Pasty не включает автозапуск снова, даже если его выключили в Системных настройках.
+        #expect(!AppSettings(defaults: d).shouldRegisterLaunchAtLogin)
+    }
+
+    @Test func launchAtLoginOffNeverRegisters() {
+        let s = AppSettings(defaults: freshDefaults())
+        s.launchAtLogin = false
+        #expect(!s.shouldRegisterLaunchAtLogin)
+    }
+
     @Test func retentionCutoff() {
         let t = Date(timeIntervalSince1970: 1_000_000_000)
         #expect(RetentionPeriod.week.cutoff(now: t) == t.addingTimeInterval(-7 * 86400))

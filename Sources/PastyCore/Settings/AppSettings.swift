@@ -24,6 +24,8 @@ public final class AppSettings {
     public var theme: AppTheme { didSet { defaults.set(theme.rawValue, forKey: Key.theme) } }
     public var pausedUntil: Date? { didSet { defaults.set(pausedUntil, forKey: Key.pausedUntil) } }
     public var didOnboard: Bool { didSet { defaults.set(didOnboard, forKey: Key.didOnboard) } }
+    /// Автозапуск уже зарегистрирован при первом запуске. Дальше им управляет только переключатель.
+    public var didApplyLaunchAtLogin: Bool { didSet { defaults.set(didApplyLaunchAtLogin, forKey: Key.didApplyLaunchAtLogin) } }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -38,7 +40,11 @@ public final class AppSettings {
         theme = defaults.string(forKey: Key.theme).flatMap(AppTheme.init) ?? .system
         pausedUntil = defaults.object(forKey: Key.pausedUntil) as? Date
         didOnboard = defaults.bool(forKey: Key.didOnboard)
+        didApplyLaunchAtLogin = defaults.bool(forKey: Key.didApplyLaunchAtLogin)
     }
+
+    /// Зарегистрировать автозапуск при старте: только один раз, если он включён.
+    public var shouldRegisterLaunchAtLogin: Bool { launchAtLogin && !didApplyLaunchAtLogin }
 
     public var isPaused: Bool {
         guard let pausedUntil else { return false }
@@ -63,6 +69,7 @@ public final class AppSettings {
         static let panelHotKey = "panelHotKey"
         static let stackHotKey = "stackHotKey"
         static let launchAtLogin = "launchAtLogin"
+        static let didApplyLaunchAtLogin = "didApplyLaunchAtLogin"
         static let ignored = "ignoredBundleIDs"
         static let skipConcealed = "skipConcealed"
         static let skipTransient = "skipTransient"

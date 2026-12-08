@@ -94,7 +94,14 @@ public final class PasteboardMonitor {
             savePlaceholder(.tooLarge(bytes: snapshot.totalBytes), source: source, app: app)
             return
         }
-        guard let classified = ItemClassifier.classify(snapshot) else { return }
+        guard let classified = ItemClassifier.classify(snapshot) else {
+            // Копия с iPhone объявила типы, но данные не пришли: оставляем карточку, а не теряем молча.
+            if isRemote && snapshot.totalBytes == 0 {
+                log.error("Копия с iPhone пришла без данных, типы: \(snapshot.allTypes.sorted().joined(separator: ", "), privacy: .public)")
+                savePlaceholder(.remoteTimeout, source: source, app: app)
+            }
+            return
+        }
         do {
             let result = try store.save(classified, source: source, app: app, at: now())
             onEvent?(.saved(id: result.id, result: result, kind: classified.kind))

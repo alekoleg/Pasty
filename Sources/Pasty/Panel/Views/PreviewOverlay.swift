@@ -19,7 +19,7 @@ enum PreviewContent {
     /// Желаемая высота содержимого при данной ширине. nil — сколько дадут.
     func preferredHeight(width: CGFloat) -> CGFloat? {
         func measure(_ string: NSAttributedString) -> CGFloat {
-            string.boundingRect(with: NSSize(width: width - 12, height: .greatestFiniteMagnitude),
+            TextPreview.measurable(string).boundingRect(with: NSSize(width: width - 12, height: .greatestFiniteMagnitude),
                                 options: [.usesLineFragmentOrigin, .usesFontLeading]).height + 16
         }
         switch self {
@@ -58,12 +58,12 @@ enum PreviewContent {
         case .richText:
             if let rtf = reps.first(where: { $0.uti == PasteboardTypes.rtf }),
                let attributed = NSAttributedString(rtf: rtf.data, documentAttributes: nil) {
-                return .rich(attributed)
+                return .rich(TextPreview.display(attributed))
             }
-            return .text(PasteboardWriter.plainText(from: reps))
+            return .text(TextPreview.display(PasteboardWriter.plainText(from: reps)))
         case .text:
             let text = PasteboardWriter.plainText(from: reps)
-            return .text(text.isEmpty ? item.searchText : text)
+            return .text(TextPreview.display(text.isEmpty ? item.searchText : text))
         }
     }
 }

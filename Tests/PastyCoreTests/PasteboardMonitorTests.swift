@@ -105,6 +105,22 @@ import Testing
         #expect(try top().source == .iphone)
     }
 
+    @Test func remoteCopyWithoutDataMakesPlaceholder() async throws {
+        let m = monitor()
+        fake.set(items: [[:]], extraTypes: [PasteboardTypes.remoteClipboard])
+        await m.checkNow()
+        try #require(try store.count() == 1)
+        #expect(try top().placeholder == .remoteTimeout)
+        #expect(try top().source == .iphone)
+    }
+
+    @Test func remoteWhitespaceIsIgnoredLikeMac() async throws {
+        let m = monitor()
+        fake.set(string: "   ", extraTypes: [PasteboardTypes.remoteClipboard])
+        await m.checkNow()
+        #expect(try store.count() == 0)
+    }
+
     @Test func tooLargeMakesPlaceholder() async throws {
         let m = monitor(maxBytes: 10)
         fake.set(string: String(repeating: "x", count: 100))

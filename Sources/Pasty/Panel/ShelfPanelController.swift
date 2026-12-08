@@ -67,6 +67,9 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
 
     // MARK: Отладка (DevScript)
 
+    /// Поле поиска сейчас принимает ввод.
+    var isEditingSearch: Bool { panel.firstResponder is NSTextView }
+
     func debugWindow(_ name: String) -> NSWindow? {
         switch name {
         case "shelf": panel
@@ -125,6 +128,7 @@ final class ShelfPanelController: NSObject, NSWindowDelegate {
         guard isVisible else { return }
         isVisible = false
         model.renaming = nil
+        model.clearUndo()
         preview.close()
         editor.close()
         keyRouter?.stop()

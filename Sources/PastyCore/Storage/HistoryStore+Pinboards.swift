@@ -94,15 +94,37 @@ extension HistoryStore {
 
     @discardableResult
     public func delete(id: Int64) throws -> DeletedItem {
+        let deleted = try snapshot(id: id)
+        try deleteItems(sqlCondition: "id = ?", arguments: [id])
+        return deleted
+    }
+
+    /// Запись со всеми данными: для отмены удаления или правки.
+    public func snapshot(id: Int64) throws -> DeletedItem {
         guard let item = try item(id: id) else { throw HistoryError.notFound(id) }
         let reps = try representations(for: id)
         let links = try dbQueue.read { db in
             try PinboardItemRecord.filter(Column("itemID") == id).fetchAll(db)
         }
-        let deleted = DeletedItem(item: item, representations: reps, links: links,
-                                  thumbnail: thumbnail(for: item), linkIcon: linkIcon(for: item))
-        try deleteItems(sqlCondition: "id = ?", arguments: [id])
-        return deleted
+        return DeletedItem(item: item, representations: reps, links: links,
+                           thumbnail: thumbnail(for: item), linkIcon: linkIcon(for: item))
+    }
+
+    /// Возвращает запись к снимку: текущая версия заменяется целиком в одной транзакции.
+    public func revert(to snapshot: DeletedItem) throws {
+        guard let id = snapshot.item.id else { return }
+        var item = snapshot.item
+        item.thumbnailPath = try snapshot.thumbnail.map { try blobs.write($0, folder: "thumbs") }
+        item.linkIconPath = try snapshot.linkIcon.map { try blobs.write($0, folder: "thumbs") }
+        let oldPaths = try dbQueue.write { db -> [String] in
+            let paths = try blobPaths(itemIDs: [id], db)
+            try ClipItem.filter(key: id).deleteAll(db)
+            try item.insert(db)
+            for rep in snapshot.representations { try insert(rep, itemID: id, db) }
+            for link in snapshot.links { try link.insert(db, onConflict: .ignore) }
+            return paths
+        }
+        oldPaths.forEach(blobs.delete)
     }
 
     public func restore(_ d: DeletedItem) throws {
