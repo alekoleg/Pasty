@@ -35,9 +35,17 @@ public final class HistoryStore: Sendable {
     }
 
     /// Хранилище в ~/Library/Application Support/Pasty.
-    public static func live() throws -> HistoryStore {
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    /// Папка данных. PASTY_DATA_DIR переопределяет её для ручных проверок.
+    public static func dataRoot(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let custom = environment["PASTY_DATA_DIR"], !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Pasty", isDirectory: true)
+    }
+
+    public static func live() throws -> HistoryStore {
+        let root = dataRoot()
         return try HistoryStore(databaseURL: root.appendingPathComponent("pasty.sqlite"), blobRoot: root)
     }
 

@@ -107,3 +107,15 @@ import Testing
         #expect(try HistoryStore(databaseURL: dbURL, blobRoot: dir.url).count() == 1)
     }
 }
+
+@Suite struct DataRootTests {
+    @Test func defaultRootIsApplicationSupportPasty() {
+        let root = HistoryStore.dataRoot(environment: [:])
+        #expect(root.path.hasSuffix("Library/Application Support/Pasty"))
+    }
+
+    @Test func environmentOverridesRoot() {
+        let root = HistoryStore.dataRoot(environment: ["PASTY_DATA_DIR": "/private/tmp/pasty-dev"])
+        #expect(root.path == "/private/tmp/pasty-dev")
+    }
+}
