@@ -1,0 +1,8 @@
+.superpowers/
+.build/
+build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+.DS_Store
+.claude/settings.local.json
